@@ -2,17 +2,6 @@
 
 A Plaster template for automating the scaffolding of a new PowerShell module.
 
-I'd like to thank the following community members for the guidance I got from
-their work with Plaster:
-
-* David Christian [Working with Plaster](http://overpoweredshell.com/Working-with-Plaster/)
-  * Initial `template.psm1`
-  * `plasterManifest.xml` items
-* Kevin Marquette [Powershell: Let's build the CI/CD pipeline for a new module](https://kevinmarquette.github.io/2017-01-21-powershell-module-continious-delivery-pipeline/?utm_source=blog&utm_medium=blog&utm_content=titlelink)
-  * Initial `basicTest.ps1`, `build.Depend.psd1`, `test.Depend.psd1`,
-    `build.ps1`, `module.Build.ps1`, `deploy.PSDeploy.ps1`, `Help.Tests.ps1`
-* Matthew Bobke who originated the [mcbobke/PlasterModuleTemplate](https://github.com/mcbobke/PlasterModuleTemplate)
-
 ## Usage
 
 ```powershell
@@ -26,6 +15,43 @@ The generated project targets Windows PowerShell 5.1 and PowerShell 7 on
 Windows, Linux and macOS. It builds with InvokeBuild, lints with
 PSScriptAnalyzer, tests with Pester 5+, publishes with `Publish-PSResource`,
 and runs CI on GitHub Actions. See the generated `README.md` for details.
+
+## References
+
+Tools:
+
+* [Plaster](https://github.com/PowerShellOrg/Plaster): template engine
+* [InvokeBuild](https://github.com/nightroman/Invoke-Build): build tasks
+* [Pester](https://pester.dev): testing framework
+* [PSScriptAnalyzer](https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/overview):
+  static analysis
+* [PSResourceGet](https://learn.microsoft.com/powershell/gallery/powershellget/overview):
+  installing and publishing modules
+
+Guidance:
+
+* [How to write a PowerShell module manifest](https://learn.microsoft.com/powershell/scripting/developer/module/how-to-write-a-powershell-module-manifest)
+* [PowerShell Gallery publishing guidelines and best practices](https://learn.microsoft.com/powershell/gallery/concepts/publishing-guidelines)
+* [Writing comment-based help topics](https://learn.microsoft.com/powershell/scripting/developer/help/writing-comment-based-help-topics)
+
+Alternative:
+
+* [Sampler](https://github.com/gaelcolas/Sampler): a fuller module scaffolding
+  and build framework, if you need more than this template provides
+
+## Acknowledgements
+
+This template is a fork of Matthew Bobke's PlasterModuleTemplate. That
+repository is no longer online, but its history is preserved here. Earlier
+versions also drew on Kevin Marquette's
+[Powershell: Let's build the CI/CD pipeline for a new module](https://powershellexplained.com/2017-01-21-powershell-module-continious-delivery-pipeline/)
+and David Christian's
+[Working with Plaster](https://overpoweredshell.com/Working-with-Plaster/).
+See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for details.
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Change Log
 
@@ -58,6 +84,8 @@ and runs CI on GitHub Actions. See the generated `README.md` for details.
     results file name was missing the PowerShell version.
   * Adds `.github/workflows/template-ci.yml`, which scaffolds and builds a module
     from the template on every push.
+  * Docs: LICENSE lists both copyright holders; adds `THIRD-PARTY-NOTICES.md`;
+    README acknowledgements and references updated.
 * 0.0.2
   * Add README instructions for publishing to `PSRepository`, e.g.,
     `LocalRepo1`.
