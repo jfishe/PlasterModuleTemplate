@@ -14,20 +14,22 @@ permissions:
 
 jobs:
   scaffold-and-build:
-    name: ${{ matrix.os }} / ${{ matrix.shell }}
+    name: ${{ matrix.os }} / ${{ matrix.shell }} / ${{ matrix.help_source }} help, about ${{ matrix.about_help }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            shell: powershell
-          - os: windows-latest
-            shell: pwsh
-          - os: ubuntu-latest
-            shell: pwsh
-          - os: macos-latest
-            shell: pwsh
+          # Default answers on every platform.
+          - { os: windows-latest, shell: powershell, help_source: Comment, about_help: 'Yes' }
+          - { os: windows-latest, shell: pwsh, help_source: Comment, about_help: 'Yes' }
+          - { os: ubuntu-latest, shell: pwsh, help_source: Comment, about_help: 'Yes' }
+          - { os: macos-latest, shell: pwsh, help_source: Comment, about_help: 'Yes' }
+          # Markdown help compiled to MAML; the powershell leg reads it on 5.1.
+          - { os: ubuntu-latest, shell: pwsh, help_source: Markdown, about_help: 'No' }
+          - { os: windows-latest, shell: powershell, help_source: Markdown, about_help: 'No' }
+          # Markdown generated from comment-based help.
+          - { os: ubuntu-latest, shell: pwsh, help_source: CommentAndMarkdown, about_help: 'Yes' }
     defaults:
       run:
         shell: ${{ matrix.shell }}
@@ -60,6 +62,8 @@ jobs:
             ProjectUri               = 'https://github.com/owner/TemplateCiModule'
             MinimumPowerShellVersion = '5.1'
             License                  = 'MIT'
+            AboutHelp                = '${{ matrix.about_help }}'
+            HelpSource               = '${{ matrix.help_source }}'
           }
           Invoke-Plaster @params -NoLogo -Force
 
@@ -70,6 +74,22 @@ jobs:
           $root = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'TemplateCiModule'
           & (Join-Path -Path $root -ChildPath 'build.ps1') -Bootstrap -Task Clean, Build, Analyze
           exit $LASTEXITCODE
+
+      # The scaffolded docs must already match what UpdateHelp generates, or a new
+      # project's CI would fail its docs check on the first push.
+      - name: Check scaffolded docs are current
+        if: matrix.help_source == 'CommentAndMarkdown'
+        shell: pwsh
+        run: |
+          $root = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'TemplateCiModule'
+          $docs = Join-Path -Path $root -ChildPath 'docs'
+          $before = Get-ChildItem -Path $docs -File | Get-FileHash | Select-Object -ExpandProperty 'Hash'
+          & (Join-Path -Path $root -ChildPath 'build.ps1') -Task UpdateHelp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $after = Get-ChildItem -Path $docs -File | Get-FileHash | Select-Object -ExpandProperty 'Hash'
+          if (Compare-Object -ReferenceObject @($before) -DifferenceObject @($after)) {
+            throw 'UpdateHelp changed the scaffolded docs. Regenerate ModuleTemplate/docs/Get-Example.md.'
+          }
 
       - name: Test generated module
         run: |

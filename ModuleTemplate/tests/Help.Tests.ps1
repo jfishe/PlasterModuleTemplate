@@ -27,14 +27,19 @@ BeforeAll {
 Describe 'Help for <Name>' -ForEach $commands {
     BeforeAll {
         $help = Get-Help -Name $Name -Full
+        # platyPS writes '{{ Fill ... }}' into new Markdown help pages.
+        $placeholder = '\{\{.*\}\}'
     }
 
     It 'has a synopsis' {
         $help.Synopsis | Should -Not -BeNullOrEmpty
+        $help.Synopsis | Should -Not -Match $placeholder
     }
 
     It 'has a description' {
-        ($help.Description | Out-String).Trim() | Should -Not -BeNullOrEmpty
+        $description = ($help.Description | Out-String).Trim()
+        $description | Should -Not -BeNullOrEmpty
+        $description | Should -Not -Match $placeholder
     }
 
     It 'has at least one example' {
@@ -43,6 +48,8 @@ Describe 'Help for <Name>' -ForEach $commands {
 
     It 'documents parameter <_>' -ForEach $Parameters {
         $parameterHelp = $help.Parameters.Parameter | Where-Object -Property 'Name' -EQ $_
-        ($parameterHelp.Description | Out-String).Trim() | Should -Not -BeNullOrEmpty
+        $description = ($parameterHelp.Description | Out-String).Trim()
+        $description | Should -Not -BeNullOrEmpty
+        $description | Should -Not -Match $placeholder
     }
 }

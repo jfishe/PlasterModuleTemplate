@@ -16,6 +16,22 @@ Windows, Linux and macOS. It builds with InvokeBuild, lints with
 PSScriptAnalyzer, tests with Pester 5+, publishes with `Publish-PSResource`,
 and runs CI on GitHub Actions. See the generated `README.md` for details.
 
+Two prompts control help:
+
+* `AboutHelp`: `Yes` (default) adds an `en-US/about_<ModuleName>.help.txt`
+  topic; `No` leaves it out.
+* `HelpSource`: where command help comes from.
+  * `Comment` (default): comment-based help in each function. No platyPS.
+  * `Markdown`: Markdown pages in `docs` are the source. The build compiles
+    them to MAML help with Microsoft.PowerShell.PlatyPS, and
+    `./build.ps1 -Task UpdateHelp` adds new commands and parameters to them.
+  * `CommentAndMarkdown`: comment-based help is the source, and
+    `./build.ps1 -Task UpdateHelp` generates the `docs` pages from it. CI fails
+    when `docs` is stale.
+
+Pass the answers as parameters to skip the prompts, for example
+`Invoke-Plaster -TemplatePath ./ModuleTemplate -DestinationPath ./MyModule -HelpSource Markdown -AboutHelp No`.
+
 ## References
 
 Tools:
@@ -27,6 +43,8 @@ Tools:
   static analysis
 * [PSResourceGet](https://learn.microsoft.com/powershell/gallery/powershellget/overview):
   installing and publishing modules
+* [Microsoft.PowerShell.PlatyPS](https://learn.microsoft.com/powershell/utility-modules/platyps/overview):
+  Markdown and MAML help (optional)
 
 Guidance:
 
@@ -55,6 +73,17 @@ MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
 ## Change Log
 
+* 0.2.0
+  * New `AboutHelp` prompt: the `about_` help topic is still created by
+    default, but can be left out
+    ([#1](https://github.com/jfishe/PlasterModuleTemplate/issues/1)).
+  * New `HelpSource` prompt adds optional Microsoft.PowerShell.PlatyPS support,
+    with either Markdown or comment-based help as the source of truth
+    ([#2](https://github.com/jfishe/PlasterModuleTemplate/issues/2)). New
+    `BuildHelp` and `UpdateHelp` tasks; CI checks that generated docs are
+    current.
+  * Help tests fail on platyPS `{{ ... }}` placeholders.
+  * Template CI also scaffolds the Markdown and CommentAndMarkdown variants.
 * 0.1.0
   * Breaking: GitHub Actions replaces AppVeyor; `Publish-PSResource`
     (PSResourceGet) replaces PSDeploy; PSDepend and BuildHelpers are no longer

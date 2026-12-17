@@ -13,4 +13,15 @@
         version    = '[1.24.0,2.0.0)'
         repository = 'PSGallery'
     }
-}
+<%
+    if ($PLASTER_PARAM_HelpSource -ne 'Comment') {
+        @'
+    'Microsoft.PowerShell.PlatyPS' = @{
+        version    = '[1.0.4,2.0.0)'
+        repository = 'PSGallery'
+    }
+'@
+    }
+    # Close the table here: an empty block would leave a blank line.
+    '}'
+%>

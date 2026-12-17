@@ -25,7 +25,28 @@ jobs:
 
       - name: Build and analyze
         run: ./build.ps1 -Bootstrap -Task Clean, Build, Analyze
+<%
+    if ($PLASTER_PARAM_HelpSource -eq 'CommentAndMarkdown') {
+        @'
 
+      # docs is generated from the comment-based help; fail when it was not regenerated.
+      - name: Check docs are current
+        run: |
+          ./build.ps1 -Task UpdateHelp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $changes = git status --porcelain -- docs
+          if ($changes) {
+            $changes
+            git diff -- docs
+            throw 'docs does not match the comment-based help. Run ./build.ps1 -Task UpdateHelp and commit docs.'
+          }
+
+'@
+    }
+    else {
+        ''
+    }
+%>
       - name: Upload module
         uses: actions/upload-artifact@v4
         with:

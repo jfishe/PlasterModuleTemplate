@@ -1,13 +1,17 @@
 function Get-Example {
+<%
+    if ($PLASTER_PARAM_HelpSource -eq 'Markdown') {
+        "    # .EXTERNALHELP $PLASTER_PARAM_ModuleName-Help.xml"
+    }
+    else {
+        @'
     <#
     .SYNOPSIS
     Returns a greeting for each name given.
 
     .DESCRIPTION
-    An example public function. Replace it with your own. It shows the shape a
-    public function should have: an approved verb, a typed and validated
-    parameter that takes pipeline input, an output type, and complete
-    comment-based help.
+    An example public function. Replace it with your own.
+    It shows the shape a public function should have: an approved verb, a typed and validated parameter that takes pipeline input, an output type, and complete help.
 
     .PARAMETER Name
     One or more names to greet.
@@ -31,6 +35,9 @@ function Get-Example {
     .LINK
     about_Functions_Advanced
     #>
+'@
+    }
+%>
     [CmdletBinding()]
     [OutputType([string])]
     param (

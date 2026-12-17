@@ -13,8 +13,19 @@ Windows, Linux and macOS.
 | --- | --- |
 | `<%= $PLASTER_PARAM_ModuleName %>/public` | Exported functions, one per file, named after the function |
 | `<%= $PLASTER_PARAM_ModuleName %>/private` | Internal helper functions |
-| `<%= $PLASTER_PARAM_ModuleName %>/en-US` | `about_` help topics |
-| `tests` | Pester tests, run against the built module in `output` |
+<%
+    if ($PLASTER_PARAM_AboutHelp -eq 'Yes') {
+        "| ``$PLASTER_PARAM_ModuleName/en-US`` | ``about_`` help topics |"
+    }
+    if ($PLASTER_PARAM_HelpSource -eq 'Markdown') {
+        '| `docs` | Command help in Markdown, compiled to MAML help by the build |'
+    }
+    elseif ($PLASTER_PARAM_HelpSource -eq 'CommentAndMarkdown') {
+        '| `docs` | Command help in Markdown, generated from the comment-based help |'
+    }
+    # Always emit a row here: an empty block would leave a blank line in the table.
+    '| `tests` | Pester tests, run against the built module in `output` |'
+%>
 | `<%= $PLASTER_PARAM_ModuleName %>.build.ps1` | InvokeBuild tasks |
 | `requirements.psd1` | Build dependencies |
 
@@ -26,7 +37,7 @@ edition. (The build uses `Update-PSModuleManifest`, which fails on Windows
 PowerShell 5.1 in PSResourceGet 1.3.1. The `AssertBuildEdition` task in
 `<%= $PLASTER_PARAM_ModuleName %>.build.ps1` enforces this; remove it once PSResourceGet fixes the bug.)
 
-Install the build dependencies (InvokeBuild, Pester, PSScriptAnalyzer) once, then build:
+Install the build dependencies listed in `requirements.psd1` once, then build:
 
 ```powershell
 ./build.ps1 -Bootstrap   # first run: install dependencies, then build
@@ -72,6 +83,51 @@ to the PowerShell Gallery. Add the API key as the
 
 ## Help
 
+<%
+    switch ($PLASTER_PARAM_HelpSource) {
+        'Markdown' {
+            @'
+Command help lives in Markdown in `docs`, one page per public function, in the
+[Microsoft.PowerShell.PlatyPS](https://learn.microsoft.com/powershell/utility-modules/platyps/overview)
+format. The `BuildHelp` task compiles it into MAML help in the module's
+`en-US` folder, and each public function points to that file with a
+`# .EXTERNALHELP` comment instead of comment-based help.
+`tests/Help.Tests.ps1` checks the built help, so a new parameter or command
+without documentation fails the tests.
+
+After adding a command or parameter, run:
+
+```powershell
+./build.ps1 -Task UpdateHelp
+```
+
+It builds the module, adds the new parameters to the existing pages and
+creates pages for new commands. Replace the `{{ Fill ... }}` placeholders,
+then commit `docs`. Give each new public function a
+`# .EXTERNALHELP <%= $PLASTER_PARAM_ModuleName %>-Help.xml` comment, like `Get-Example`.
+'@
+        }
+        'CommentAndMarkdown' {
+            @'
 Write comment-based help inside each public function; `tests/Help.Tests.ps1`
-checks it. To ship external (MAML) help as well, see
+checks it. Markdown pages in `docs`, in the
+[Microsoft.PowerShell.PlatyPS](https://learn.microsoft.com/powershell/utility-modules/platyps/overview)
+format, are generated from it for reading on GitHub or publishing as a site.
+Do not edit them: after changing the help, run
+
+```powershell
+./build.ps1 -Task UpdateHelp
+```
+
+and commit `docs`. CI fails when `docs` does not match the comment-based help.
+'@
+        }
+        default {
+            @'
+Write comment-based help inside each public function; `tests/Help.Tests.ps1`
+checks it. To ship Markdown or external (MAML) help as well, see
 [Microsoft.PowerShell.PlatyPS](https://learn.microsoft.com/powershell/utility-modules/platyps/overview).
+'@
+        }
+    }
+%>

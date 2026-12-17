@@ -3,7 +3,7 @@
   <metadata>
     <name>PlasterModuleTemplate</name>
     <id>d793a245-97d2-4ed4-96ce-330213fa3b6b</id>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <title>New PowerShell Module Plaster Template</title>
     <description>A Plaster template for a cross-platform (Windows PowerShell 5.1 and PowerShell 7+) script module with an InvokeBuild, Pester 5, PSScriptAnalyzer and GitHub Actions pipeline.</description>
     <author>John D. Fisher</author>
@@ -22,29 +22,40 @@
       <choice label='&amp;MIT' value='MIT' help='Adds an MIT LICENSE file and sets LicenseUri.'/>
       <choice label='&amp;None' value='None' help='No license file.'/>
     </parameter>
+    <parameter name='AboutHelp' type='choice' default='0' prompt='Create an about_ help topic?'>
+      <choice label='&amp;Yes' value='Yes' help='Adds en-US/about_ModuleName.help.txt.'/>
+      <choice label='&amp;No' value='No' help='No about_ help topic.'/>
+    </parameter>
+    <parameter name='HelpSource' type='choice' default='0' prompt='Source of command help'>
+      <choice label='&amp;Comment-based' value='Comment' help='Comment-based help in each function. No platyPS.'/>
+      <choice label='&amp;Markdown' value='Markdown' help='Markdown in docs/ is the source; the build compiles it to MAML help with platyPS.'/>
+      <choice label='Comment with generated &amp;docs' value='CommentAndMarkdown' help='Comment-based help is the source; platyPS generates Markdown in docs/.'/>
+    </parameter>
   </parameters>
   <content>
     <message>-----  Creating module directory structure -----</message>
     <file source='' destination='${PLASTER_PARAM_ModuleName}/public'/>
     <file source='' destination='${PLASTER_PARAM_ModuleName}/private'/>
-    <file source='' destination='${PLASTER_PARAM_ModuleName}/en-US'/>
+    <file source='' destination='${PLASTER_PARAM_ModuleName}/en-US' condition='$PLASTER_PARAM_AboutHelp -eq "Yes"'/>
     <file source='' destination='tests/Unit'/>
     <message>-----  Creating module source -----</message>
     <templateFile source='module.psd1' destination='${PLASTER_PARAM_ModuleName}/${PLASTER_PARAM_ModuleName}.psd1'/>
     <file source='template.psm1' destination='${PLASTER_PARAM_ModuleName}/${PLASTER_PARAM_ModuleName}.psm1'/>
-    <file source='functions/Get-Example.ps1' destination='${PLASTER_PARAM_ModuleName}/public/Get-Example.ps1'/>
+    <templateFile source='functions/Get-Example.ps1' destination='${PLASTER_PARAM_ModuleName}/public/Get-Example.ps1'/>
     <file source='functions/Get-ExampleHelper.ps1' destination='${PLASTER_PARAM_ModuleName}/private/Get-ExampleHelper.ps1'/>
-    <templateFile source='about.help.txt' destination='${PLASTER_PARAM_ModuleName}/en-US/about_${PLASTER_PARAM_ModuleName}.help.txt'/>
+    <templateFile source='about.help.txt' destination='${PLASTER_PARAM_ModuleName}/en-US/about_${PLASTER_PARAM_ModuleName}.help.txt' condition='$PLASTER_PARAM_AboutHelp -eq "Yes"'/>
+    <message condition='$PLASTER_PARAM_HelpSource -ne "Comment"'>-----  Creating Markdown help -----</message>
+    <templateFile source='docs/Get-Example.md' destination='docs/Get-Example.md' condition='$PLASTER_PARAM_HelpSource -ne "Comment"'/>
     <message>-----  Creating tests -----</message>
     <file source='tests/Module.Tests.ps1' destination='tests/${PLASTER_PARAM_ModuleName}.Tests.ps1'/>
     <file source='tests/Help.Tests.ps1' destination='tests/Help.Tests.ps1'/>
     <file source='tests/Unit/Get-Example.Tests.ps1' destination='tests/Unit/Get-Example.Tests.ps1'/>
     <message>-----  Creating build and CI files -----</message>
     <templateFile source='build.ps1' destination='build.ps1'/>
-    <file source='module.Build.ps1' destination='${PLASTER_PARAM_ModuleName}.build.ps1'/>
-    <file source='requirements.psd1' destination='requirements.psd1'/>
+    <templateFile source='module.Build.ps1' destination='${PLASTER_PARAM_ModuleName}.build.ps1'/>
+    <templateFile source='requirements.psd1' destination='requirements.psd1'/>
     <file source='PSScriptAnalyzerSettings.psd1' destination='PSScriptAnalyzerSettings.psd1'/>
-    <file source='.github/workflows/ci.yml' destination='.github/workflows/ci.yml'/>
+    <templateFile source='.github/workflows/ci.yml' destination='.github/workflows/ci.yml'/>
     <message>-----  Creating repository files -----</message>
     <file source='gitignore' destination='.gitignore'/>
     <file source='gitattributes' destination='.gitattributes'/>

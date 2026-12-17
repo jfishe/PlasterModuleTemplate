@@ -129,6 +129,35 @@ function Step-Version {
     }
 }
 
+function Sync-HelpPage {
+    <#
+    .SYNOPSIS
+    Copies a generated help page over its counterpart in docs, unless the two
+    differ only in line endings, trailing white space, or the ms.date that platyPS
+    stamps on each run.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]
+        $Path,
+
+        [Parameter(Mandatory)]
+        [string]
+        $Destination
+    )
+
+    $target = Join-Path -Path $Destination -ChildPath (Split-Path -Path $Path -Leaf)
+    if (Test-Path -Path $target) {
+        $normalize = { param($file) ((Get-Content -Path $file -Raw) -replace '\r\n', "`n" -replace '(?m)^ms\.date:.*$', '').TrimEnd() }
+        if ((& $normalize $Path) -ceq (& $normalize $target)) {
+            return
+        }
+    }
+    Copy-Item -Path $Path -Destination $target -Force
+    Write-Output "  Updated $target"
+}
+
 #endregion
 
 Enter-Build {
@@ -144,6 +173,13 @@ Enter-Build {
     $Script:Imports = @('private', 'public')
     $Script:Edition = '{0}{1}.{2}' -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor
 
+    # Where command help comes from, chosen when the project was created:
+    #   Comment            - comment-based help in each function
+    #   Markdown           - ./docs is the source; BuildHelp compiles it to MAML help
+    #   CommentAndMarkdown - comment-based help; UpdateHelp generates ./docs from it
+    $Script:HelpSource = '<%= $PLASTER_PARAM_HelpSource %>'
+    $Script:Docs = Join-Path -Path $BuildRoot -ChildPath 'docs'
+
     # Tests find the built module through this variable.
     $env:MODULE_MANIFEST_PATH = $Script:ManifestPath
 }
@@ -152,7 +188,7 @@ Enter-Build {
 Task Default AssertBuildEdition, Clean, Build, Analyze, Test
 
 # Synopsis: Build the module into ./output.
-Task Build AssertBuildEdition, CopyOutput, BuildPSM1, BuildPSD1
+Task Build AssertBuildEdition, CopyOutput, BuildPSM1, BuildPSD1, BuildHelp
 
 # Synopsis: Stop early when Build runs under Windows PowerShell.
 Task AssertBuildEdition {
@@ -275,6 +311,94 @@ Task BuildPSD1 {
     }
 
     Update-PSModuleManifest @manifestExports -ModuleVersion $version
+}
+
+# Synopsis: Compile the Markdown help in ./docs into MAML help in the build (HelpSource Markdown).
+Task BuildHelp -If { $Script:HelpSource -eq 'Markdown' } {
+    Import-Module -Name 'Microsoft.PowerShell.PlatyPS'
+    $pages = @(Get-ChildItem -Path $Script:Docs -Filter '*.md' -File -ErrorAction 'Ignore' |
+            Measure-PlatyPSMarkdown | Where-Object { $_.FileType -match 'CommandHelp' })
+    assert ($pages) "No command help found in [$Script:Docs]. Run: ./build.ps1 -Task UpdateHelp"
+
+    $staging = Join-Path -Path $Script:Output -ChildPath 'maml'
+    $locale = Join-Path -Path $Script:Destination -ChildPath 'en-US'
+    try {
+        $help = Import-MarkdownCommandHelp -Path $pages.FilePath
+        $null = Export-MamlCommandHelp -CommandHelp $help -OutputFolder $staging -Force
+        # Export-MamlCommandHelp writes into a folder named after the module.
+        $null = New-Item -Path $locale -ItemType 'Directory' -Force
+        foreach ($file in Get-ChildItem -Path $staging -Filter '*.xml' -File -Recurse) {
+            Write-Output "  Creating help [$(Join-Path -Path $locale -ChildPath $file.Name)]"
+            Copy-Item -Path $file.FullName -Destination $locale -Force
+        }
+    }
+    finally {
+        if (Test-Path -Path $staging) {
+            Remove-Item -Path $staging -Recurse -Force
+        }
+    }
+}
+
+# Synopsis: Update the Markdown help in ./docs from a fresh build; commit the result.
+Task UpdateHelp -If { $Script:HelpSource -ne 'Comment' } -Jobs Build, {
+    # New- and Update-MarkdownCommandHelp (PlatyPS 1.0.4) fail under strict mode,
+    # which build.ps1 sets. This affects this task's scope only.
+    Set-StrictMode -Off
+    Import-Module -Name 'Microsoft.PowerShell.PlatyPS'
+    $module = Import-Module -Name $Script:ManifestPath -Force -PassThru
+    $staging = Join-Path -Path $Script:Output -ChildPath 'docs'
+    try {
+        $null = New-Item -Path $Script:Docs -ItemType 'Directory' -Force
+        $null = New-Item -Path $staging -ItemType 'Directory' -Force
+        $pages = @(Get-ChildItem -Path $Script:Docs -Filter '*.md' -File |
+                Measure-PlatyPSMarkdown | Where-Object { $_.FileType -match 'CommandHelp' })
+        $commands = @(Get-Command -Module $module.Name -CommandType 'Function', 'Cmdlet')
+
+        if ($Script:HelpSource -eq 'Markdown') {
+            # The Markdown is the source: keep its text, add new parameters and commands.
+            foreach ($page in $pages) {
+                if ([System.IO.Path]::GetFileNameWithoutExtension($page.FilePath) -in $commands.Name) {
+                    Copy-Item -Path $page.FilePath -Destination $staging
+                }
+                else {
+                    Write-Warning "$($page.FilePath) documents a command the module no longer exports. Delete it."
+                }
+            }
+            $staged = @(Get-ChildItem -Path $staging -Filter '*.md' -File)
+            if ($staged) {
+                $null = Update-MarkdownCommandHelp -Path $staged.FullName -NoBackup
+            }
+            $missing = @($commands | Where-Object -Property 'Name' -NotIn $staged.BaseName)
+        }
+        else {
+            # The comments are the source: regenerate every page, and remove pages of
+            # commands that are no longer exported.
+            $missing = $commands
+            foreach ($page in $pages) {
+                if ([System.IO.Path]::GetFileNameWithoutExtension($page.FilePath) -notin $commands.Name) {
+                    Remove-Item -Path $page.FilePath
+                    Write-Output "  Removed $($page.FilePath)"
+                }
+            }
+        }
+
+        if ($missing) {
+            $null = New-MarkdownCommandHelp -CommandInfo $missing -OutputFolder $staging -Force
+        }
+        # New-MarkdownCommandHelp writes into a folder named after the module.
+        foreach ($file in Get-ChildItem -Path $staging -Filter '*.md' -File -Recurse) {
+            Sync-HelpPage -Path $file.FullName -Destination $Script:Docs
+        }
+        if ($missing -and $Script:HelpSource -eq 'Markdown') {
+            Write-Output "  New pages to fill in: $($missing.Name -join ', ')"
+        }
+    }
+    finally {
+        Remove-Module -Name $module.Name -Force -ErrorAction 'Ignore'
+        if (Test-Path -Path $staging) {
+            Remove-Item -Path $staging -Recurse -Force
+        }
+    }
 }
 
 # Synopsis: Run PSScriptAnalyzer on the module source.
