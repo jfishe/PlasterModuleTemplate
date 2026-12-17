@@ -1,301 +1,323 @@
-Param(
+<#
+.SYNOPSIS
+InvokeBuild script. Run it through ./build.ps1, which installs the dependencies.
+#>
+[CmdletBinding()]
+param (
+    # The repository used to find the previous release and to publish to.
+    [string]
+    $Repository = 'PSGallery',
+
+    # The minimum version step when the public interface is unchanged.
+    [ValidateSet('Major', 'Minor', 'Patch')]
+    [string]
     $VersionIncrement = 'Patch'
 )
 
-Task Default Build, Test, Distribute
-Task Build CopyOutput, GetReleasedModuleInfo, BuildPSM1, BuildPSD1
+#region Helpers
 
-function ReadPreviousRelease {
-    Param (
+function Get-PublicInterface {
+    <#
+    .SYNOPSIS
+    Lists 'Function', 'Function:Parameter' and 'Function:Alias' entries for the
+    exported functions of a module, by parsing its files instead of importing it.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param (
+        [Parameter(Mandatory)]
+        [string]
+        $ManifestPath
+    )
+
+    $exported = @((Import-PowerShellDataFile -Path $ManifestPath).FunctionsToExport)
+    $moduleDir = Split-Path -Path $ManifestPath -Parent
+    $files = Get-ChildItem -Path $moduleDir -Include '*.ps1', '*.psm1' -File -Recurse
+
+    foreach ($file in $files) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+        $functions = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+        foreach ($function in $functions) {
+            if ($function.Name -notin $exported) {
+                continue
+            }
+            $function.Name
+
+            $parameters = if ($function.Body.ParamBlock) { $function.Body.ParamBlock.Parameters } else { $function.Parameters }
+            foreach ($parameter in $parameters) {
+                '{0}:{1}' -f $function.Name, $parameter.Name.VariablePath.UserPath
+                foreach ($attribute in $parameter.Attributes) {
+                    if ($attribute.TypeName.Name -ne 'Alias') {
+                        continue
+                    }
+                    foreach ($alias in $attribute.PositionalArguments) {
+                        '{0}:{1}' -f $function.Name, $alias.Value
+                    }
+                }
+            }
+        }
+    }
+}
+
+function Get-PreviousRelease {
+    <#
+    .SYNOPSIS
+    Saves the latest release of the module from the repository and returns its
+    version and manifest path, or $null when there is none or the repository
+    cannot be reached.
+    #>
+    [CmdletBinding()]
+    param (
         [Parameter(Mandatory)]
         [string]
         $Name,
+
         [Parameter(Mandatory)]
         [string]
         $Repository,
+
         [Parameter(Mandatory)]
         [string]
         $Path
     )
 
-    $ModuleReader = {
-        Param (
-            [string]
-            $Name,
-            [string]
-            $Repository,
-            [string]
-            $Path
-        )
-
-        try {
-            Save-Module -Name $Name -Path $Path -Repository $Repository -ErrorAction Stop
-            Import-Module -Name "$Path\$Name" -PassThru -ErrorAction Stop
-        }
-        catch {
-            if ($_ -match "No match was found for the specified search criteria") {
-                @()
-            }
-            else {
-                $_
-            }
-        }
+    try {
+        $found = Find-PSResource -Name $Name -Repository $Repository -ErrorAction 'Stop' |
+            Sort-Object -Property 'Version' -Descending |
+            Select-Object -First 1
+    }
+    catch {
+        # Not published yet, or the repository is unreachable: build from the source version.
+        Write-Information -MessageData "  $($_.Exception.Message)" -InformationAction 'Continue'
+        return $null
+    }
+    if (-not $found) {
+        return $null
     }
 
-    $parameters = @{
-        Name = $Name;
-        Repository = $Repository;
-        Path = $Path;
+    $null = New-Item -Path $Path -ItemType 'Directory' -Force
+    Save-PSResource -Name $Name -Version $found.Version.ToString() -Repository $Repository -Path $Path `
+        -TrustRepository -SkipDependencyCheck -ErrorAction 'Stop'
+
+    $manifest = Get-ChildItem -Path (Join-Path -Path $Path -ChildPath $Name) -Filter "$Name.psd1" -File -Recurse |
+        Select-Object -First 1
+
+    [PSCustomObject]@{
+        Version      = [version]$found.Version.ToString()
+        ManifestPath = $manifest.FullName
     }
-
-    # Runspace is used to avoid importing old versions of the module in the current session
-    $PowerShellRunspace = [powershell]::Create()
-    $null = $PowerShellRunspace.AddScript($ModuleReader).AddParameters($parameters)
-
-    return $PowerShellRunspace.Invoke()
 }
 
-function GetPublicFunctionInterfaces {
-    Param (
-        [System.Management.Automation.FunctionInfo[]]
-        $FunctionList
-    )
+function Step-Version {
+    [CmdletBinding()]
+    [OutputType([version])]
+    param (
+        [Parameter(Mandatory)]
+        [version]
+        $Version,
 
-    $functionInterfaces = New-Object -TypeName System.Collections.ArrayList
-
-    foreach ($function in $FunctionList) {
-        foreach ($parameter in $function.Parameters.Keys) {
-            Write-Verbose "$($function.Name)"
-            Write-Verbose "$($function.Parameters[$parameter].Name)"
-            $toAdd = "{0}:{1}" -f $function.Name, $function.Parameters[$parameter].Name
-            $functionInterfaces.Add($toAdd)
-            
-            foreach ($alias in $function.Parameters[$parameter].Aliases) {
-                Write-Verbose "$($function.Name)"
-                Write-Verbose "$($alias)"
-                $toAdd = "{0}:{1}" -f $function.Name, $alias
-                $functionInterfaces.Add($toAdd)
-            }
-        }
-    }
-
-    return $functionInterfaces
-}
-
-function PublishTestResults {
-    Param (
+        [Parameter(Mandatory)]
+        [ValidateSet('Major', 'Minor', 'Patch')]
         [string]
-        $Path
+        $By
     )
 
-    if ($Env:BHBuildSystem -eq 'Unknown')
-    {
-        Write-Warning "Build system unknown; skipping test results publishing."
-        return
-    }
-
-    Write-Output "Publishing test results data file..."
-    switch ($Env:BHBuildSystem)
-    {
-        'AppVeyor'
-        { 
-            (New-Object 'System.Net.WebClient').UploadFile(
-                "https://ci.appveyor.com/api/testresults/nunit/$($env:APPVEYOR_JOB_ID)",
-                $Path)
-        }
-        Default
-        {
-            Write-Warning "Publish test result not implemented for build system '$($Env:BHBuildSystem)'."
-        }
+    switch ($By) {
+        'Major' { [version]::new($Version.Major + 1, 0, 0) }
+        'Minor' { [version]::new($Version.Major, $Version.Minor + 1, 0) }
+        'Patch' { [version]::new($Version.Major, $Version.Minor, [Math]::Max($Version.Build, 0) + 1) }
     }
 }
+
+#endregion
 
 Enter-Build {
-    $Script:publishToRepo = 'PSGallery'
-    if (!(Get-Item 'Env:\BH*')) {
-        Set-BuildEnvironment
-        Set-Item -Path 'Env:\PublishToRepo' -Value $Script:publishToRepo
-    }
-
-    $Script:ModuleName = $Env:BHProjectName
+    $Script:ModuleName = (Split-Path -Path $BuildFile -Leaf) -replace '\.build\.ps1$', ''
     $Script:Source = Join-Path -Path $BuildRoot -ChildPath $Script:ModuleName
+    $Script:SourceManifest = Join-Path -Path $Script:Source -ChildPath "$Script:ModuleName.psd1"
     $Script:Output = Join-Path -Path $BuildRoot -ChildPath 'output'
     $Script:Destination = Join-Path -Path $Script:Output -ChildPath $Script:ModuleName
     $Script:ModulePath = Join-Path -Path $Script:Destination -ChildPath "$Script:ModuleName.psm1"
     $Script:ManifestPath = Join-Path -Path $Script:Destination -ChildPath "$Script:ModuleName.psd1"
-    $Script:Imports = ('public', 'private')
-    $Script:TestFile = "$PSScriptRoot\output\TestResults_PS$PSVersion.xml"
-    $Global:TestThisModule = $Script:ManifestPath
+    $Script:Tests = Join-Path -Path $BuildRoot -ChildPath 'tests'
+    $Script:AnalyzerSettings = Join-Path -Path $BuildRoot -ChildPath 'PSScriptAnalyzerSettings.psd1'
+    $Script:Imports = @('private', 'public')
+    $Script:Edition = '{0}{1}.{2}' -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor
+
+    # Tests find the built module through this variable.
+    $env:MODULE_MANIFEST_PATH = $Script:ManifestPath
 }
 
+# Synopsis: Run the full local pipeline.
+Task Default AssertBuildEdition, Clean, Build, Analyze, Test
+
+# Synopsis: Build the module into ./output.
+Task Build AssertBuildEdition, CopyOutput, BuildPSM1, BuildPSD1
+
+# Synopsis: Stop early when Build runs under Windows PowerShell.
+Task AssertBuildEdition {
+    # Update-PSModuleManifest (PSResourceGet 1.3.1) fails on Windows PowerShell 5.1 with
+    # "Value cannot be null. Parameter name: source". Build under PowerShell 7; the built
+    # module still supports 5.1, and Test and Analyze still run there. Remove this task
+    # once a PSResourceGet release fixes Update-PSModuleManifest on Windows PowerShell.
+    assert ($PSVersionTable.PSEdition -eq 'Core') (
+        'Build requires PowerShell 7 (pwsh). Windows PowerShell 5.1 can run: ' +
+        './build.ps1 -Task Test (after building with pwsh).')
+}
+
+# Synopsis: Remove build output.
 Task Clean {
-    Remove-Item -Path $Output -Recurse -ErrorAction Ignore | Out-Null
+    if (Test-Path -Path $Script:Output) {
+        Remove-Item -Path $Script:Output -Recurse -Force
+    }
 }
 
+# Synopsis: Copy every source file except the code folders, which are compiled.
 Task CopyOutput {
-    Write-Output "  Creating directory [$Script:Destination]"
-    New-Item -Type Directory -Path $Script:Destination -ErrorAction Ignore | Out-Null
+    $null = New-Item -Path $Script:Destination -ItemType 'Directory' -Force
 
-    Write-Output "  Files and directories to be copied from source [$Script:Source]"
+    Get-ChildItem -Path $Script:Source -File |
+        Where-Object -Property 'Name' -NotIn "$Script:ModuleName.psm1", "$Script:ModuleName.psd1" |
+        Copy-Item -Destination $Script:Destination -Force
 
-    Get-ChildItem -Path $Script:Source -File | `
-        Where-Object -Property Name -NotMatch "$Script:ModuleName\.ps[md]1" | `
-        Copy-Item -Destination $Script:Destination -Force -PassThru | `
-        ForEach-Object {"   Creating file [{0}]" -f $_.fullname.replace($PSScriptRoot, '')}
-
-    Get-ChildItem -Path $Script:Source -Directory | `
-        Copy-Item -Destination $Script:Destination -Recurse -Force -PassThru | `
-        ForEach-Object {"   Creating directory (recursive) [{0}]" -f $_.fullname.replace($PSScriptRoot, '')}
+    Get-ChildItem -Path $Script:Source -Directory |
+        Where-Object -Property 'Name' -NotIn $Script:Imports |
+        Copy-Item -Destination $Script:Destination -Recurse -Force
 }
 
-Task GetReleasedModuleInfo {
-    $downloadPath = "$Script:Output\releasedModule"
-    if (!(Test-Path $downloadPath)) {
-        $null = New-Item -Path $downloadPath -ItemType Directory
-    }
-
-    $releasedModule = ReadPreviousRelease -Name $Script:ModuleName -Repository $Script:publishToRepo -Path $downloadPath
-
-    if (($releasedModule -ne $null) -and ($releasedModule.GetType() -eq [System.Management.Automation.ErrorRecord])) {
-        Write-Error $releasedModule
-        return
-    }
-
-    $moduleInfo = $null
-
-    if ($releasedModule -eq $null) {
-        $moduleInfo = [PSCustomObject] @{
-            Version = [Version]::New(0, 0, 1)
-            FunctionInterfaces = New-Object -TypeName System.Collections.ArrayList
-        }
-    }
-    else {
-        $moduleInfo = [PSCustomObject] @{
-            Version = $releasedModule.Version
-            FunctionInterfaces = GetPublicFunctionInterfaces -FunctionList $releasedModule.ExportedFunctions.Values
-        }
-    }
-
-    $moduleInfo | Export-Clixml -Path "$Script:Output\released-module-info.xml"
-}
-
+# Synopsis: Compile private and public functions into one .psm1.
 Task BuildPSM1 {
-    [System.Text.StringBuilder]$StringBuilder = [System.Text.StringBuilder]::new()
-    foreach ($folder in $Script:Imports)
-    {
-        [void]$StringBuilder.AppendLine("Write-Verbose `"Importing from [`$PSScriptRoot\$folder]`"")
-        if (Test-Path "$Script:Source\$folder")
-        {
-            $fileList = Get-ChildItem "$Script:Source\$folder" -Filter '*.ps1'
-            foreach ($file in $fileList)
-            {
-                $importName = "$folder\$($file.Name)"
-                Write-Output "  Found $importName"
-                [void]$StringBuilder.AppendLine( ". `"`$PSScriptRoot\$importName`"")
+    $builder = [System.Text.StringBuilder]::new()
+    foreach ($folder in $Script:Imports) {
+        $folderPath = Join-Path -Path $Script:Source -ChildPath $folder
+        if (-not (Test-Path -Path $folderPath)) {
+            continue
+        }
+        foreach ($file in Get-ChildItem -Path $folderPath -Filter '*.ps1' -File -Recurse | Sort-Object -Property 'FullName') {
+            Write-Output "  Adding $folder/$($file.Name)"
+            $null = $builder.AppendLine("#region $folder/$($file.Name)")
+            $null = $builder.AppendLine((Get-Content -Path $file.FullName -Raw).TrimEnd())
+            $null = $builder.AppendLine("#endregion")
+            $null = $builder.AppendLine()
+        }
+    }
+
+    Write-Output "  Creating module [$Script:ModulePath]"
+    Set-Content -Path $Script:ModulePath -Value $builder.ToString() -Encoding 'UTF8'
+}
+
+# Synopsis: Write the manifest: exported functions and the next version.
+Task BuildPSD1 {
+    Copy-Item -Path $Script:SourceManifest -Destination $Script:ManifestPath -Force
+
+    $publicPath = Join-Path -Path $Script:Source -ChildPath 'public'
+    $publicFunctions = @(
+        foreach ($file in Get-ChildItem -Path $publicPath -Filter '*.ps1' -File -Recurse) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+            $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false).Name
+        }
+    ) | Sort-Object -Unique
+    Write-Output "  Exporting: $($publicFunctions -join ', ')"
+    # Update-PSModuleManifest rewrites the whole file: an export list it is not given
+    # explicitly is dropped when empty, and a later rewrite then defaults it to '*'.
+    # Pass every list on every call. (An empty string writes @().)
+    $manifestExports = @{
+        Path              = $Script:ManifestPath
+        FunctionsToExport = $(if ($publicFunctions) { $publicFunctions } else { '' })
+        CmdletsToExport   = ''
+        VariablesToExport = ''
+        AliasesToExport   = ''
+    }
+    # Export first, so the new interface can be read from the built files.
+    Update-PSModuleManifest @manifestExports
+
+    $version = [version](Import-PowerShellDataFile -Path $Script:SourceManifest).ModuleVersion
+    $increment = $VersionIncrement
+    $releasePath = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "$Script:ModuleName-release-$([guid]::NewGuid())"
+    try {
+        $release = Get-PreviousRelease -Name $Script:ModuleName -Repository $Repository -Path $releasePath
+        if ($release) {
+            $newInterface = @(Get-PublicInterface -ManifestPath $Script:ManifestPath)
+            $oldInterface = @(Get-PublicInterface -ManifestPath $release.ManifestPath)
+
+            $added = @($newInterface | Where-Object { $_ -notin $oldInterface })
+            $removed = @($oldInterface | Where-Object { $_ -notin $newInterface })
+            if ($added) {
+                Write-Output "  New features: $($added -join ', ')"
+                $increment = 'Minor'
+            }
+            if ($removed) {
+                Write-Output "  Breaking changes: $($removed -join ', ')"
+                $increment = 'Major'
+            }
+
+            # Before 1.0.0, breaking changes step Minor and everything else steps Patch.
+            if ($release.Version -lt [version]'1.0.0') {
+                $increment = if ($increment -eq 'Major') { 'Minor' } else { 'Patch' }
+            }
+
+            if ($version -gt $release.Version) {
+                Write-Output "  Using version [$version] from the source manifest"
+            }
+            else {
+                $version = Step-Version -Version $release.Version -By $increment
+                Write-Output "  Stepping from released version [$($release.Version)] to [$version] by [$increment]"
             }
         }
-    }
-
-    [void]$StringBuilder.AppendLine("`$publicFunctions = (Get-ChildItem -Path `"`$PSScriptRoot\public`" -Filter '*.ps1').BaseName")
-    [void]$StringBuilder.AppendLine("Export-ModuleMember -Function `$publicFunctions")
-    
-    Write-Output "  Creating module [$Script:ModulePath]"
-    Set-Content -Path $Script:ModulePath -Value $stringbuilder.ToString() 
-}
-
-Task BuildPSD1 {
-    Write-Output "  Updating [$Script:ManifestPath]"
-    Copy-Item "$Script:Source\$ModuleName.psd1" -Destination $Script:ManifestPath
-
-    $moduleFunctions = Get-ChildItem -Path "$Script:Source\public" -Filter '*.ps1' | `
-        Select-Object -ExpandProperty BaseName
-    Set-ModuleFunctions -Name $Script:ManifestPath -FunctionsToExport $moduleFunctions
-    Set-ModuleAliases -Name $Script:ManifestPath
-
-    $releasedModuleInfo = Import-Clixml -Path "$Script:Output\released-module-info.xml"
-    Get-Module -Name $Script:ModuleName -All | Remove-Module -Force -ErrorAction 'Ignore'
-    $newFunctionList = (Import-Module -Name "$Script:ModulePath" -PassThru).ExportedFunctions.Values
-    Get-Module -Name $Script:ModuleName -All | Remove-Module -Force -ErrorAction 'Ignore'
-    $newFunctionInterfaces = GetPublicFunctionInterfaces -FunctionList $newFunctionList
-    $oldFunctionInterfaces = $releasedModuleInfo.FunctionInterfaces
-
-    Write-Output "  Detecting new features"
-    foreach ($interface in $newFunctionInterfaces) {
-        if ($interface -notin $oldFunctionInterfaces) {
-            $VersionIncrement = 'Minor'
-            Write-Output "      $interface"
-        }
-    }
-    Write-Output "  Detecting lost features (breaking changes)"
-    foreach ($interface in $oldFunctionInterfaces) {
-        if ($interface -notin $newFunctionInterfaces) {
-            $VersionIncrement = 'Major'
-            Write-Output "      $interface"
-        }
-    }
-    
-    $version = [Version](Get-Metadata -Path $Script:ManifestPath -PropertyName "ModuleVersion")
-
-    # Don't bump major version if in pre-release
-    if ($version -lt ([Version]"1.0.0")) {
-        if ($VersionIncrement -eq 'Major') {
-            $VersionIncrement = 'Minor'
-        }
         else {
-            $VersionIncrement = 'Patch'
+            Write-Output "  No previous release; using version [$version] from the source manifest"
+        }
+    }
+    finally {
+        if (Test-Path -Path $releasePath) {
+            Remove-Item -Path $releasePath -Recurse -Force
         }
     }
 
-    $releasedVersion = $releasedModuleInfo.Version
-    if ($version -lt $releasedVersion) {
-        $version = $releasedVersion
-    }
-    if ($version -eq $releasedVersion) {
-        $version = [Version](Step-Version -Version $releasedVersion -By $VersionIncrement)
-        Write-Output "  Stepping module from released version [$releasedVersion] to new version [$version] by [$VersionIncrement]"
-        Update-Metadata -Path $Script:ManifestPath -PropertyName 'ModuleVersion' -Value $version
-    }
-    else {
-        Write-Output "  Using version from $Script:ModuleName.psd1: $version"
-    }
+    Update-PSModuleManifest @manifestExports -ModuleVersion $version
 }
 
+# Synopsis: Run PSScriptAnalyzer on the module source.
+Task Analyze {
+    $results = Invoke-ScriptAnalyzer -Path $Script:Source -Recurse -Settings $Script:AnalyzerSettings
+    if ($results) {
+        $results | Format-Table -AutoSize -Property 'Severity', 'RuleName', 'ScriptName', 'Line', 'Message' | Out-String -Width 200
+    }
+    assert (-not $results) "PSScriptAnalyzer reported $(@($results).Count) issue(s)."
+}
+
+# Synopsis: Run the Pester tests against the built module.
 Task Test {
-    Get-Module -All -Name $Script:ModuleName | Remove-Module -Force -ErrorAction 'Ignore'
-    Import-Module -Name $Global:TestThisModule
-    $origConfirmPreference = $Global:ConfirmPreference
-    $Global:ConfirmPreference = 'None'
+    assert (Test-Path -Path $Script:ManifestPath) "No build found at [$Script:Destination]. Build with PowerShell 7 first: ./build.ps1 -Task Build"
+    Import-Module -Name 'Pester' -MinimumVersion '5.7.1'
 
-    $pesterParams = @{
-        PassThru = $true;
-        Strict = $true;
-        OutputFormat = 'NUnitXml';
-        OutputFile = $Script:TestFile;
-    }
-    $testResults = Invoke-Pester @pesterParams
+    $config = New-PesterConfiguration
+    $config.Run.Path = $Script:Tests
+    $config.Run.PassThru = $true
+    $config.Output.Verbosity = 'Detailed'
+    $config.TestResult.Enabled = $true
+    $config.TestResult.OutputFormat = 'NUnitXml'
+    $config.TestResult.OutputPath = Join-Path -Path $Script:Output -ChildPath "TestResults_$Script:Edition.xml"
+    $config.CodeCoverage.Enabled = $true
+    $config.CodeCoverage.Path = $Script:ModulePath
+    $config.CodeCoverage.OutputPath = Join-Path -Path $Script:Output -ChildPath "Coverage_$Script:Edition.xml"
 
-    $Global:ConfirmPreference = $origConfirmPreference
-    PublishTestResults -Path $Script:TestFile
-    assert ($testResults.FailedCount -eq 0) "There was [$($testResults.FailedCount)] failed test(s)."
+    $result = Invoke-Pester -Configuration $config
+    assert ($result.FailedCount -eq 0) "$($result.FailedCount) test(s) failed."
 }
 
-Task Distribute {
-    if (
-        $Env:BHBuildSystem -ne 'Unknown' -and
-        $Env:BHBranchName -eq 'Master' -and
-        $Env:BHCommitMessage -match '!deploy'
-    ) {
-        $DeployParams = @{
-            Path = $BuildRoot;
-            Force = $true;
-        }
+# Synopsis: Build, test and publish to -Repository.
+Task Publish Default, PublishModule
 
-        Invoke-PSDeploy @DeployParams
+# Synopsis: Publish the existing build in ./output to -Repository. The API key comes from $env:PSGALLERY_API_KEY.
+Task PublishModule {
+    assert (Test-Path -Path $Script:ManifestPath) "No build found at [$Script:Destination]. Run the Build task first."
+    $publishParams = @{
+        Path       = $Script:Destination
+        Repository = $Repository
     }
-    else {
-        Write-Output "  Skipping deployment:"
-        Write-Output "  Build system: $Env:BHBuildSystem"
-        Write-Output "  Current branch (should be master): $Env:BHBranchName"
-        Write-Output "  Commit message (should include '!deploy'): $Env:BHCommitMessage"
+    if ($env:PSGALLERY_API_KEY) {
+        $publishParams.ApiKey = $env:PSGALLERY_API_KEY
     }
+    Publish-PSResource @publishParams
 }

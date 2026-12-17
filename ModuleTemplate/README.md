@@ -4,30 +4,74 @@
 
 Author: <%= $PLASTER_PARAM_ModuleAuthor %>
 
+Supports Windows PowerShell <%= $PLASTER_PARAM_MinimumPowerShellVersion %> and PowerShell 7 on
+Windows, Linux and macOS.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `<%= $PLASTER_PARAM_ModuleName %>/public` | Exported functions, one per file, named after the function |
+| `<%= $PLASTER_PARAM_ModuleName %>/private` | Internal helper functions |
+| `<%= $PLASTER_PARAM_ModuleName %>/en-US` | `about_` help topics |
+| `tests` | Pester tests, run against the built module in `output` |
+| `<%= $PLASTER_PARAM_ModuleName %>.build.ps1` | InvokeBuild tasks |
+| `requirements.psd1` | Build dependencies |
+
 ## Building
 
-`.\build.ps1`
+Building requires PowerShell 7 (`pwsh`). The built module still supports
+Windows PowerShell <%= $PLASTER_PARAM_MinimumPowerShellVersion %>, and the `Test` and `Analyze` tasks run under either
+edition. (The build uses `Update-PSModuleManifest`, which fails on Windows
+PowerShell 5.1 in PSResourceGet 1.3.1. The `AssertBuildEdition` task in
+`<%= $PLASTER_PARAM_ModuleName %>.build.ps1` enforces this; remove it once PSResourceGet fixes the bug.)
 
-## Publish to LocalRepo1
+Install the build dependencies (InvokeBuild, Pester, PSScriptAnalyzer) once, then build:
 
-`deploy.PSDeploy.ps1` uses a `PSRepository` defined by `Set-PSRepository`, e.g.,
-`LocalRepo1`. To publish to a different location than `PSGallery`, change to
-the project root directory:
-
-``` powershell
-$Env:PublishToRepo = 'LocalRepo1' # Default: 'PSGallery'
-
-# Default: 'Unknown' when building locally
-$Env:BUILD_REPOSITORY_URI = 'LocalRepo1'
-
-# Not required if you ran .\build.ps1 in the current shell
-$Env:PSModulePath = "$(pwd)\_build_dependencies_\;$env:PSModulePath"
-
-Set-BuildEnvironment -Force
-.\build.ps1 -Task Distribute
+```powershell
+./build.ps1 -Bootstrap   # first run: install dependencies, then build
+./build.ps1              # Clean, Build, Analyze, Test
+./build.ps1 -Task Build  # build only, into ./output/<%= $PLASTER_PARAM_ModuleName %>
+./build.ps1 -Task Test   # run the Pester tests against the last build
 ```
 
-## Testing
+To test on Windows PowerShell 5.1, build with `pwsh` and then test with `powershell`:
 
-`.\build.ps1 -Task Test`
+```powershell
+pwsh -Command './build.ps1 -Task Clean, Build'
+powershell -Command './build.ps1 -Task Test'
+```
 
+The build compiles `public` and `private` into one `.psm1`, sets
+`FunctionsToExport` from the functions in `public`, and picks the next version
+by comparing the public interface with the latest release in the repository:
+removed commands or parameters step Major, new ones step Minor, otherwise Patch.
+Before 1.0.0, breaking changes step Minor and everything else steps Patch. A
+version in the source manifest that is higher than the release wins.
+
+## Publishing
+
+`./build.ps1 -Task Publish` runs the full pipeline, then publishes with
+`Publish-PSResource`. `./build.ps1 -Task PublishModule` publishes the existing
+build in `./output` without rebuilding. The API key is read from `$env:PSGALLERY_API_KEY`.
+
+To publish to a local repository instead of the PowerShell Gallery:
+
+```powershell
+Register-PSResourceRepository -Name 'LocalRepo1' -Uri 'C:\LocalRepo1' -Trusted
+./build.ps1 -Task Publish -Repository 'LocalRepo1'
+```
+
+## Continuous integration
+
+`.github/workflows/ci.yml` builds and analyzes the module once with PowerShell 7,
+then tests that same build on Windows PowerShell 5.1 and on PowerShell 7 on
+Windows, Linux and macOS. Publishing a GitHub release publishes the tested build
+to the PowerShell Gallery. Add the API key as the
+`PSGALLERY_API_KEY` secret of a `psgallery` environment.
+
+## Help
+
+Write comment-based help inside each public function; `tests/Help.Tests.ps1`
+checks it. To ship external (MAML) help as well, see
+[Microsoft.PowerShell.PlatyPS](https://learn.microsoft.com/powershell/utility-modules/platyps/overview).

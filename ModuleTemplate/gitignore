@@ -1,0 +1,7 @@
+# Build output
+output/
+
+# Editor and OS files
+*.swp
+.DS_Store
+Thumbs.db

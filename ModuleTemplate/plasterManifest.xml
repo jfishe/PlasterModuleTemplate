@@ -3,40 +3,56 @@
   <metadata>
     <name>PlasterModuleTemplate</name>
     <id>d793a245-97d2-4ed4-96ce-330213fa3b6b</id>
-    <version>0.0.2</version>
+    <version>0.1.0</version>
     <title>New PowerShell Module Plaster Template</title>
-    <description>A Plaster template for a new PowerShell module.</description>
+    <description>A Plaster template for a cross-platform (Windows PowerShell 5.1 and PowerShell 7+) script module with an InvokeBuild, Pester 5, PSScriptAnalyzer and GitHub Actions pipeline.</description>
     <author>John D. Fisher</author>
-    <tags>Module, ScriptModule, ModuleManifest</tags>
+    <tags>Module, ScriptModule, ModuleManifest, InvokeBuild, Pester, GitHubActions</tags>
   </metadata>
   <parameters>
-    <parameter name='ModuleName' type='text' prompt='Name of the module' default='${PLASTER_DestinationName}'/>
+    <parameter name='ModuleName' type='text' prompt='Name of the module' default='${PLASTER_DestinationName}' pattern='^[A-Za-z][A-Za-z0-9._-]*$'/>
     <parameter name='ModuleDesc' type='text' prompt='Short description of this module'/>
-    <parameter name='ModuleVersion' type='text' default='0.0.0' prompt='Enter the version number for the module'/>
-    <parameter name='ModuleAuthor' type='user-fullname' prompt="Module authors' name"/>
+    <parameter name='ModuleVersion' type='text' default='0.1.0' prompt='Initial module version (Major.Minor.Patch)' pattern='^\d+\.\d+\.\d+$'/>
+    <parameter name='ModuleAuthor' type='user-fullname' prompt="Module author's name" store='text'/>
+    <parameter name='CompanyName' type='text' default='${PLASTER_PARAM_ModuleAuthor}' prompt='Company or owner name'/>
+    <parameter name='ModuleTags' type='text' default='PowerShell' prompt='Comma-separated PowerShell Gallery tags'/>
+    <parameter name='ProjectUri' type='text' default='https://github.com/OWNER/${PLASTER_PARAM_ModuleName}' prompt='Project URL'/>
+    <parameter name='MinimumPowerShellVersion' type='text' default='5.1' prompt='Minimum PowerShell version' pattern='^\d+\.\d+$'/>
+    <parameter name='License' type='choice' default='0' prompt='Select a license'>
+      <choice label='&amp;MIT' value='MIT' help='Adds an MIT LICENSE file and sets LicenseUri.'/>
+      <choice label='&amp;None' value='None' help='No license file.'/>
+    </parameter>
   </parameters>
   <content>
     <message>-----  Creating module directory structure -----</message>
-    <file source='' destination='${PLASTER_PARAM_ModuleName}\public'/>
-    <file source='' destination='${PLASTER_PARAM_ModuleName}\private'/>
-    <file source='' destination='${PLASTER_PARAM_ModuleName}\en-US'/>
-    <file source='' destination='tests\'/>
-    <message>-----  Creating files -----</message>
-    <newModuleManifest destination='${PLASTER_PARAM_ModuleName}\${PLASTER_PARAM_ModuleName}.psd1' moduleVersion='$PLASTER_PARAM_ModuleVersion' rootModule='${PLASTER_PARAM_ModuleName}.psm1' author='$PLASTER_PARAM_ModuleAuthor' description='$PLASTER_PARAM_ModuleDesc'/>
-    <file source='build.Depend.psd1' destination=''/>
-    <file source='deploy.PSDeploy.ps1' destination=''/>
-    <file source='functions\FunctionTemplate.ps1' destination='${PLASTER_PARAM_ModuleName}\public\FunctionTemplate.ps1'/>
-    <file source='functions\FunctionTemplate.ps1' destination='${PLASTER_PARAM_ModuleName}\private\FunctionTemplate.ps1'/>
-    <file source='template.psm1' destination='${PLASTER_PARAM_ModuleName}\${PLASTER_PARAM_ModuleName}.psm1'/>
-    <file source='module.Build.ps1' destination = '${PLASTER_PARAM_ModuleName}.Build.ps1'/>
-    <file source='tests\basicTest.ps1' destination='tests\${PLASTER_PARAM_ModuleName}.Tests.ps1'/>
-    <file source='tests\Help.Tests.ps1' destination='tests\Help.Tests.ps1'/>
-    <message>-----  Creating template files -----</message>
-    <templateFile source='LICENSE' destination=''/>
-    <templateFile source='README.md' destination=''/>
-    <templateFile source='build.ps1' destination=''/>
-    <templateFile source='appveyor.yml' destination =''/>
-    <templateFile source='about.help.txt' destination='${PLASTER_PARAM_ModuleName}\en-US\about_${PLASTER_PARAM_ModuleName}.help.txt'/>
+    <file source='' destination='${PLASTER_PARAM_ModuleName}/public'/>
+    <file source='' destination='${PLASTER_PARAM_ModuleName}/private'/>
+    <file source='' destination='${PLASTER_PARAM_ModuleName}/en-US'/>
+    <file source='' destination='tests/Unit'/>
+    <message>-----  Creating module source -----</message>
+    <templateFile source='module.psd1' destination='${PLASTER_PARAM_ModuleName}/${PLASTER_PARAM_ModuleName}.psd1'/>
+    <file source='template.psm1' destination='${PLASTER_PARAM_ModuleName}/${PLASTER_PARAM_ModuleName}.psm1'/>
+    <file source='functions/Get-Example.ps1' destination='${PLASTER_PARAM_ModuleName}/public/Get-Example.ps1'/>
+    <file source='functions/Get-ExampleHelper.ps1' destination='${PLASTER_PARAM_ModuleName}/private/Get-ExampleHelper.ps1'/>
+    <templateFile source='about.help.txt' destination='${PLASTER_PARAM_ModuleName}/en-US/about_${PLASTER_PARAM_ModuleName}.help.txt'/>
+    <message>-----  Creating tests -----</message>
+    <file source='tests/Module.Tests.ps1' destination='tests/${PLASTER_PARAM_ModuleName}.Tests.ps1'/>
+    <file source='tests/Help.Tests.ps1' destination='tests/Help.Tests.ps1'/>
+    <file source='tests/Unit/Get-Example.Tests.ps1' destination='tests/Unit/Get-Example.Tests.ps1'/>
+    <message>-----  Creating build and CI files -----</message>
+    <templateFile source='build.ps1' destination='build.ps1'/>
+    <file source='module.Build.ps1' destination='${PLASTER_PARAM_ModuleName}.build.ps1'/>
+    <file source='requirements.psd1' destination='requirements.psd1'/>
+    <file source='PSScriptAnalyzerSettings.psd1' destination='PSScriptAnalyzerSettings.psd1'/>
+    <file source='.github/workflows/ci.yml' destination='.github/workflows/ci.yml'/>
+    <message>-----  Creating repository files -----</message>
+    <file source='gitignore' destination='.gitignore'/>
+    <file source='gitattributes' destination='.gitattributes'/>
+    <file source='editorconfig' destination='.editorconfig'/>
+    <file source='.vscode/settings.json' destination='.vscode/settings.json'/>
+    <file source='.vscode/extensions.json' destination='.vscode/extensions.json'/>
+    <templateFile source='README.md' destination='README.md'/>
+    <templateFile source='CHANGELOG.md' destination='CHANGELOG.md'/>
+    <templateFile source='LICENSE' destination='LICENSE' condition='$PLASTER_PARAM_License -eq "MIT"'/>
   </content>
 </plasterManifest>
-

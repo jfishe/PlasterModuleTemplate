@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Build once with PowerShell 7 (Update-PSModuleManifest fails on Windows
+  # PowerShell 5.1), then test that same output on every supported platform.
+  build:
+    name: Build and analyze
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and analyze
+        run: ./build.ps1 -Bootstrap -Task Clean, Build, Analyze
+
+      - name: Upload module
+        uses: actions/upload-artifact@v4
+        with:
+          name: module
+          path: output/
+          if-no-files-found: error
+
+  test:
+    name: Test on ${{ matrix.os }} / ${{ matrix.shell }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            shell: powershell
+          - os: windows-latest
+            shell: pwsh
+          - os: ubuntu-latest
+            shell: pwsh
+          - os: macos-latest
+            shell: pwsh
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download module
+        uses: actions/download-artifact@v4
+        with:
+          name: module
+          path: output/
+
+      - name: Cache build dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Documents/WindowsPowerShell/Modules
+            ~/Documents/PowerShell/Modules
+            ~/.local/share/powershell/Modules
+          key: psmodules-${{ matrix.os }}-${{ matrix.shell }}-${{ hashFiles('requirements.psd1') }}
+
+      - name: Test
+        run: ./build.ps1 -Bootstrap -Task Test
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}-${{ matrix.shell }}
+          path: |
+            output/TestResults_*.xml
+            output/Coverage_*.xml
+          if-no-files-found: ignore
+
+  publish:
+    name: Publish to PowerShell Gallery
+    if: github.event_name == 'release'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: psgallery
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download module
+        uses: actions/download-artifact@v4
+        with:
+          name: module
+          path: output/
+
+      - name: Publish the tested build
+        env:
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: ./build.ps1 -Bootstrap -Task PublishModule
