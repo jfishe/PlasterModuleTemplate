@@ -77,6 +77,11 @@ MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
   * New `AboutHelp` prompt: the `about_` help topic is still created by
     default, but can be left out
     ([#1](https://github.com/jfishe/PlasterModuleTemplate/issues/1)).
+* Unreleased
+  * The generated publish job runs `Publish-PSResource` alone, with no checkout,
+    no GITHUB_TOKEN permissions and no dependency installs, so the PowerShell
+    Gallery API key is never exposed to third-party build modules. The generated
+    README explains how to scope the key and protect the `psgallery` environment.
   * New `HelpSource` prompt adds optional Microsoft.PowerShell.PlatyPS support,
     with either Markdown or comment-based help as the source of truth
     ([#2](https://github.com/jfishe/PlasterModuleTemplate/issues/2)). New

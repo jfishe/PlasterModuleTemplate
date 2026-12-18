@@ -110,12 +110,15 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     environment: psgallery
+    # The PowerShell Gallery has no trusted publishing (OIDC), so this job needs an
+    # API key. It needs no GITHUB_TOKEN permissions and no checkout. It also installs
+    # no build dependencies, so no third-party module code runs while the key is set:
+    # Publish-PSResource ships with PowerShell 7.4+ on the runner.
+    permissions: {}
     defaults:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Download module
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -125,4 +128,4 @@ jobs:
       - name: Publish the tested build
         env:
           PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
-        run: ./build.ps1 -Bootstrap -Task PublishModule
+        run: Publish-PSResource -Path 'output/<%= $PLASTER_PARAM_ModuleName %>' -Repository 'PSGallery' -ApiKey $env:PSGALLERY_API_KEY

@@ -81,6 +81,23 @@ Windows, Linux and macOS. Publishing a GitHub release publishes the tested build
 to the PowerShell Gallery. Add the API key as the
 `PSGALLERY_API_KEY` secret of a `psgallery` environment.
 
+The PowerShell Gallery does not support trusted publishing (OIDC) yet. See
+[PowerShell/PowerShellGallery#353](https://github.com/PowerShell/PowerShellGallery/issues/353).
+Until it does, limit what the API key can do and who can use it:
+
+* **Scope the key.** On powershellgallery.com, once the first version is
+  published, create a key with only the *Push new versions of existing
+  packages* scope. Set its glob pattern to the exact module name, give it a
+  short expiry, and rotate it.
+* **Protect the environment.** In the `psgallery` environment, turn on
+  *Required reviewers* and *Prevent self-review*, and limit deployments to
+  protected tags such as `v*`. Store the key as an environment secret, not as a
+  repository secret.
+* **Keep the publish job small.** It only downloads the tested build and runs
+  `Publish-PSResource`, with no checkout, no GITHUB_TOKEN permissions and no
+  dependency installs. No third-party code runs while the key is set. Keep it
+  that way.
+
 Actions are pinned to full commit SHAs, and `.github/dependabot.yml` opens a
 weekly pull request that updates them.
 
