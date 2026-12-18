@@ -430,6 +430,10 @@ Task Test {
 
     $result = Invoke-Pester -Configuration $config
     assert ($result.FailedCount -eq 0) "$($result.FailedCount) test(s) failed."
+    # A test file that fails discovery, or a failing setup or teardown block, is not
+    # counted in FailedCount, so its tests would otherwise be skipped without failing the build.
+    assert ($result.FailedContainersCount -eq 0) "$($result.FailedContainersCount) test file(s) failed to run."
+    assert ($result.FailedBlocksCount -eq 0) "$($result.FailedBlocksCount) setup or teardown block(s) failed."
 }
 
 # Synopsis: Build, test and publish to -Repository.
