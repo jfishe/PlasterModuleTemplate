@@ -232,6 +232,8 @@ Task BuildPSM1 {
         foreach ($file in Get-ChildItem -Path $folderPath -Filter '*.ps1' -File -Recurse | Sort-Object -Property 'FullName') {
             Write-Output "  Adding $folder/$($file.Name)"
             $null = $builder.AppendLine("#region $folder/$($file.Name)")
+            # A blank line keeps #region out of comment-based help placed before a function.
+            $null = $builder.AppendLine()
             $null = $builder.AppendLine((Get-Content -Path $file.FullName -Raw).TrimEnd())
             $null = $builder.AppendLine("#endregion")
             $null = $builder.AppendLine()
