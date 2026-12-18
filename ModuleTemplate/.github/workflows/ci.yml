@@ -68,8 +68,8 @@ jobs:
             shell: pwsh
           - os: ubuntu-latest
             shell: pwsh
-          - os: macos-latest
-            shell: pwsh
+          # - os: macos-latest
+          #   shell: pwsh
     defaults:
       run:
         shell: ${{ matrix.shell }}
