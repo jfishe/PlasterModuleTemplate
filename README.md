@@ -5,7 +5,7 @@ A Plaster template for automating the scaffolding of a new PowerShell module.
 ## Usage
 
 ```powershell
-Install-PSResource -Name Plaster
+Install-PSResource -Name Plaster -Repository PSGallery
 Invoke-Plaster -TemplatePath ./ModuleTemplate -DestinationPath ./MyModule
 cd ./MyModule
 ./build.ps1 -Bootstrap

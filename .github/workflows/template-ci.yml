@@ -41,7 +41,10 @@ jobs:
           if (-not (Get-Command -Name 'Install-PSResource' -ErrorAction 'SilentlyContinue')) {
             Install-Module -Name 'Microsoft.PowerShell.PSResourceGet' -Scope 'CurrentUser' -Force
           }
-          Install-PSResource -Name 'Plaster' -Version '[2.0.0,3.0.0)' -Scope 'CurrentUser' -TrustRepository
+          # Pin to PSGallery: PSResourceGet also registers MicrosoftArtifactRegistry
+          # at a higher priority, and under Windows PowerShell 5.1 its 404 for
+          # Plaster aborts the install instead of falling through to PSGallery.
+          Install-PSResource -Name 'Plaster' -Version '[2.0.0,3.0.0)' -Repository 'PSGallery' -Scope 'CurrentUser' -TrustRepository
 
       - name: Validate manifest
         run: |
