@@ -46,7 +46,8 @@ Describe 'Help for <Name>' -ForEach $commands {
         @($help.Examples.Example).Count | Should -BeGreaterThan 0
     }
 
-    It 'documents parameter <_>' -ForEach $Parameters {
+    # A command with no parameters of its own yields an empty list, which Pester rejects by default.
+    It 'documents parameter <_>' -ForEach $Parameters -AllowNullOrEmptyForEach {
         $parameterHelp = $help.Parameters.Parameter | Where-Object -Property 'Name' -EQ $_
         $description = ($parameterHelp.Description | Out-String).Trim()
         $description | Should -Not -BeNullOrEmpty
