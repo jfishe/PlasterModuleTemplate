@@ -113,6 +113,8 @@ MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
     results file name was missing the PowerShell version.
   * Adds `.github/workflows/template-ci.yml`, which scaffolds and builds a module
     from the template on every push.
+  * GitHub Actions are pinned to commit SHAs of their Node.js 24 releases, and
+    Dependabot keeps them current, in this repository and in generated projects.
   * Docs: LICENSE lists both copyright holders; adds `THIRD-PARTY-NOTICES.md`;
     README acknowledgements and references updated.
 * 0.0.2

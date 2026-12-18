@@ -56,6 +56,7 @@
     <templateFile source='requirements.psd1' destination='requirements.psd1'/>
     <file source='PSScriptAnalyzerSettings.psd1' destination='PSScriptAnalyzerSettings.psd1'/>
     <templateFile source='.github/workflows/ci.yml' destination='.github/workflows/ci.yml'/>
+    <file source='.github/dependabot.yml' destination='.github/dependabot.yml'/>
     <message>-----  Creating repository files -----</message>
     <file source='gitignore' destination='.gitignore'/>
     <file source='gitattributes' destination='.gitattributes'/>

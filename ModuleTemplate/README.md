@@ -81,6 +81,9 @@ Windows, Linux and macOS. Publishing a GitHub release publishes the tested build
 to the PowerShell Gallery. Add the API key as the
 `PSGALLERY_API_KEY` secret of a `psgallery` environment.
 
+Actions are pinned to full commit SHAs, and `.github/dependabot.yml` opens a
+weekly pull request that updates them.
+
 ## Help
 
 <%

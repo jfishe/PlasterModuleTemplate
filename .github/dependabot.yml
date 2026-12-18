@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # '/' covers this repo's workflows; '/ModuleTemplate' covers the CI workflow
+  # that the template generates.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /ModuleTemplate
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - '*'
