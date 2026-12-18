@@ -29,8 +29,12 @@ Two prompts control help:
     `./build.ps1 -Task UpdateHelp` generates the `docs` pages from it. CI fails
     when `docs` is stale.
 
-Pass the answers as parameters to skip the prompts, for example
-`Invoke-Plaster -TemplatePath ./ModuleTemplate -DestinationPath ./MyModule -HelpSource Markdown -AboutHelp No`.
+Pass the answers as parameters to skip the prompts, for example,
+
+```powershell
+Invoke-Plaster -TemplatePath ./ModuleTemplate -DestinationPath ./MyModule `
+  -HelpSource Markdown -AboutHelp No
+```
 
 ## References
 
@@ -57,7 +61,7 @@ Alternative:
 * [Sampler](https://github.com/gaelcolas/Sampler): a fuller module scaffolding
   and build framework, if you need more than this template provides
 
-## Acknowledgements
+## Acknowledgments
 
 This template is a fork of Matthew Bobke's PlasterModuleTemplate. That
 repository is no longer online, but its history is preserved here. Earlier
@@ -73,15 +77,15 @@ MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
 ## Change Log
 
-* 0.2.0
-  * New `AboutHelp` prompt: the `about_` help topic is still created by
-    default, but can be left out
-    ([#1](https://github.com/jfishe/PlasterModuleTemplate/issues/1)).
 * Unreleased
   * The generated publish job runs `Publish-PSResource` alone, with no checkout,
     no GITHUB_TOKEN permissions and no dependency installs, so the PowerShell
     Gallery API key is never exposed to third-party build modules. The generated
     README explains how to scope the key and protect the `psgallery` environment.
+* 0.2.0
+  * New `AboutHelp` prompt: the `about_` help topic is still created by
+    default, but can be left out
+    ([#1](https://github.com/jfishe/PlasterModuleTemplate/issues/1)).
   * New `HelpSource` prompt adds optional Microsoft.PowerShell.PlatyPS support,
     with either Markdown or comment-based help as the source of truth
     ([#2](https://github.com/jfishe/PlasterModuleTemplate/issues/2)). New
@@ -121,7 +125,7 @@ MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
   * GitHub Actions are pinned to commit SHAs of their Node.js 24 releases, and
     Dependabot keeps them current, in this repository and in generated projects.
   * Docs: LICENSE lists both copyright holders; adds `THIRD-PARTY-NOTICES.md`;
-    README acknowledgements and references updated.
+    README acknowledgments and references updated.
 * 0.0.2
   * Add README instructions for publishing to `PSRepository`, e.g.,
     `LocalRepo1`.
